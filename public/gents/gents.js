@@ -41,6 +41,12 @@ const css = `
 .map .l2 { background:var(--level-2,color-mix(in oklab,var(--accent) 50%,var(--empty))); }
 .map .l3 { background:var(--level-3,color-mix(in oklab,var(--accent) 75%,var(--empty))); }
 .map .l4 { background:var(--level-4,var(--accent)); }
+.map .simulated, .history::before {
+  background-image:repeating-linear-gradient(135deg, transparent 0 3px, var(--empty) 3px 5px);
+  opacity:.78;
+}
+.history { font-size:.8em; margin-top:.6em; }
+.history::before { content:''; display:inline-block; width:1em; height:1em; border-radius:var(--radius); margin-right:.5em; vertical-align:-.1em; background-color:color-mix(in oklab,var(--accent) 60%,transparent); }
 .map .on { outline:2px solid currentColor; outline-offset:1px; }
 .months { position:relative; height:1.2em; margin-top:.35em; line-height:1.2; }
 .months span { position:absolute; }
@@ -69,6 +75,7 @@ const html = `<style>${css}</style>
   <div class="chart">
     <div class="map" part="map" tabindex="0" role="img"></div>
     <div class="months soft" part="months" aria-hidden="true"></div>
+    <p class="history soft" hidden></p>
   </div>
   <div class="tools" part="tools" role="group" aria-label="Show one tool"></div>
   <span class="off" id="say" aria-live="polite"></span>
@@ -214,11 +221,17 @@ class Gents extends HTMLElement {
   // One headline for whatever you're looking at: everything, one tool, or one day.
   #headline() {
     const c = this.#map.cells[this.#picked], tool = this.#tool, state = this.#seen
+    const caption = this.$('#caption')
+    if (c?.simulated) {
+      this.total.textContent = date(c.day, { month: 'short', day: 'numeric', year: 'numeric' })
+      caption.textContent = 'Simulated · ' + ['No', 'Low', 'Moderate', 'High', 'Very high'][c.level] + ' activity'
+      caption.title = ''
+      return
+    }
     this.total.textContent = big(c ? c.n : tool ? this.#shown[tool] : this.#all(), { dollars: this.#shows.dollars, cents: this.getAttribute('cents') === 'on' })
     if (!c && !tool) this.#fit()
     const one = by => Object.entries(by?.[c.day] ?? {}).reduce((a, [t, x]) => a + (!tool || t === tool ? x : 0), 0)
     const pick = (by, sums) => (c ? one(by) : tool ? sums.tools[tool] : sums.all) ?? 0
-    const caption = this.$('#caption')
     const since = tool ? this.#used.first[tool] : this.#used.since
     const from = options => since ? date(since, { day: 'numeric', ...options }) : ''
     caption.textContent = beneath({ since: since && ` since ${from({ month: 'short' })}`, dollars: this.#shows.dollars, tokens: pick(state.days, this.#used), cost: pick(state.cost, this.#worth),
@@ -294,7 +307,10 @@ class Gents extends HTMLElement {
         return span
       }))
     }
-    map.cells.forEach((c, i) => { box.children[i].className = `l${c.level}${i === this.#picked ? ' on' : ''}` })
+    map.cells.forEach((c, i) => { box.children[i].className = `l${c.level}${c.simulated ? ' simulated' : ''}${i === this.#picked ? ' on' : ''}` })
+    const history = this.$('.history')
+    history.hidden = !map.cells[0].simulated
+    if (!history.hidden) history.textContent = `Simulated before ${date(this.#used.since, { month: 'short', day: 'numeric' })}`
     const best = map.cells.reduce((a, b) => (b.n > a.n ? b : a))
     box.setAttribute('aria-label', `${this.#shows.dollars ? 'Cost' : 'Tokens'} per day. ${plural(map.cells.filter(c => c.n).length, 'active day')}, the biggest ${date(best.day, { month: 'long', day: 'numeric' })} with ${this.#say(best.n)}. Use the arrow keys to read each day.`)
   }

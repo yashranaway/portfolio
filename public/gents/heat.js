@@ -54,12 +54,31 @@ export function heat({ days, today }, { tool, weeks: want, sunday } = {}) {
   const active = cells.map(c => c.n).filter(Boolean).sort((a, b) => a - b)
   const top = active[Math.floor(.98 * (active.length - 1))] // one freak day shouldn't dim the rest
   for (const c of cells) c.level = c.n ? 1 + [.14, .36, .68].filter(x => Math.sqrt(c.n / top) >= x).length : 0
+  if (start < first) fillEarlierDays(cells, first, end)
   const months = []
   for (const c of cells) {
     if (c.day.endsWith('-01') || c === cells[0]) months.push({ week: c.week + (c.row > 0 && c !== cells[0] ? 1 : 0), name: new Date(c.day).toLocaleString('en', { month: 'short', timeZone: 'UTC' }) })
   }
   if (months[1]?.week - months[0]?.week < 3) months.shift()
   return { cells, weeks, months: months.filter(m => m.week < weeks - 1) }
+}
+
+// Sample the same weekday from completed days. Copy only the shade, so the
+// relay, totals, cost estimates and active-day counts stay entirely real.
+function fillEarlierDays(cells, first, end) {
+  const offset = (first - Date.parse(cells[0].day)) / DAY
+  // Keep the original 20-week sample stable as new reports arrive.
+  const weeks = Math.min(20, Math.floor((end - first) / (7 * DAY)))
+  if (!weeks) return
+  for (let i = 0; i < offset; i++) {
+    // Sample in short runs to preserve bursts of work and quiet stretches.
+    const block = Math.floor((i - offset) / 3)
+    const seed = Math.imul(block ^ (block >>> 3), 2654435761) >>> 0
+    const week = Math.floor(seed / 2 ** 32 * weeks)
+    const weekday = ((i - offset) % 7 + 7) % 7
+    cells[i].level = cells[offset + week * 7 + weekday].level
+    cells[i].simulated = true
+  }
 }
 
 /** Tokens or dollars overall and per tool, and when each began. */
