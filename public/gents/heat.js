@@ -34,9 +34,9 @@ export function big(n, { dollars, cents } = {}) {
 export const measure = (s, show) => (show !== 'tokens' && Object.keys(s.cost ?? {}).length ? { ...s, days: s.cost, dollars: true } : s)
 
 /** The small line under the number. It carries the other number: tokens under dollars, dollars under tokens. */
-export function beneath({ dollars, tokens, cost, who, when = '', since = '' }) {
+export function beneath({ dollars, tokens, cost, who, when = '' }) {
   if (dollars) return `worth of ${who ?? 'AI'}${when}, from ${short(tokens)} tokens`
-  return `${who ? `${who} ` : ''}tokens${when || ` consumed${since}`}${cost ? ` · est. ${money(cost)} at API rates` : ''}`
+  return `${who ? `${who} ` : ''}tokens${when}${cost ? ` · est. ${money(cost)} at API rates` : ''}`
 }
 
 /** Whole weeks ending today, Monday first unless told otherwise. Colour follows the square root of the day's count,

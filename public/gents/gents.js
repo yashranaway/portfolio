@@ -5,6 +5,7 @@ import { beneath, big, brand, crowd, heat, measure, money, nameOf, short, totals
 const HERE = new URL('.', import.meta.url).origin
 const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`
 const date = (day, options) => new Date(day).toLocaleDateString('en', { timeZone: 'UTC', ...options })
+const period = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' })
 const make = (tag, props) => Object.assign(document.createElement(tag), props)
 
 function ago(ms) {
@@ -225,13 +226,12 @@ class Gents extends HTMLElement {
     if (!c && !tool) this.#fit()
     const one = by => Object.entries(by?.[c.day] ?? {}).reduce((a, [t, x]) => a + (!tool || t === tool ? x : 0), 0)
     const pick = (by, sums) => (c ? one(by) : tool ? sums.tools[tool] : sums.all) ?? 0
-    const since = tool ? this.#used.first[tool] : this.#used.since
-    const from = options => since ? date(since, { day: 'numeric', ...options }) : ''
-    caption.textContent = beneath({ since: since && ` since ${from({ month: 'short' })}`, dollars: this.#shows.dollars, tokens: pick(state.days, this.#used), cost: pick(state.cost, this.#worth),
-      who: tool && nameOf(tool), when: c ? ` on ${date(c.day, { month: 'short', day: 'numeric' })}` : '' })
-    // On a narrow page a day's line can wrap and push the map from under the pointer. Then the first half will do.
-    if (c && caption.offsetHeight > parseFloat(caption.style.minHeight) + 1) caption.textContent = caption.textContent.split(', ')[0]
-    caption.title = since ? `Since ${from({ month: 'long' })}.${Object.keys(state.cost ?? {}).length ? ' Dollars are what these tokens would cost at API prices.' : ''}` : ''
+    const start = tool ? this.#used.first[tool] : this.#used.since
+    const range = c ? period.format(new Date(c.day)) : start ? period.formatRange(new Date(start), new Date(state.today)) : ''
+    const cost = pick(state.cost, this.#worth)
+    caption.textContent = beneath({ dollars: this.#shows.dollars, tokens: pick(state.days, this.#used), cost,
+      who: tool && nameOf(tool), when: c ? ` on ${range}` : range ? ` · ${range}` : '' })
+    caption.title = cost ? `${range} · Estimated at API rates for priced usage only. Actual charges may differ.` : range
   }
 
   // A page with huge headings on a narrow screen: shrink the number until it fits.
