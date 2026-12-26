@@ -89,6 +89,35 @@
   transform: translateY(20px);
 }
 
+.activity-card {
+  @apply rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white/50 dark:bg-zinc-900/50 backdrop-blur-sm p-4 sm:p-6;
+}
+
+/* Gents fills its heading after the first report. Hide an unavailable feed. */
+.activity-card:has(a-gents):not(:has(a-gents h2:not(:empty))) {
+  display: none;
+}
+
+a-gents {
+  --accent: #4f46e5;
+  --radius: 2px;
+  --gap: 3px;
+  /* Fit 53 weeks, then let the widget show the most recent weeks on phones. */
+  --cell: clamp(10px, calc((100cqw - 157px) / 53), 16px);
+}
+
+.dark a-gents {
+  --accent: #a5b4fc;
+}
+
+a-gents::part(caption) {
+  font-size: 0.875em;
+}
+
+a-gents h2 {
+  @apply text-xl sm:text-2xl font-medium tracking-tight tabular-nums;
+}
+
 @layer base {
   :root {
     --background: 0 0% 100%;

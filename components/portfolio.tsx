@@ -13,6 +13,7 @@ import TimeCounter from "@/components/TimeCounter"
 import CodeHover from "@/components/CodeHover"
 import LinkPreview from "@/components/LinkPreview"
 import VisitorBadge from "@/components/VisitorBadge"
+import AgentActivity from "@/components/AgentActivity"
 import { RandomMatrix } from "@/components/ui/matrix"
 import { HoverHighlightCard } from "@/components/ui/card-hover-effect"
 import { projects as projectsData } from "@/lib/projects"
@@ -583,13 +584,13 @@ export function Portfolio({ contributions, posts }: PortfolioProps) {
         </section>
 
 
-        {/* GitHub Activity */}
-        <section className="space-y-4 animate-fade-in-up" style={{ animationDelay: "0.2s" }}>
+        <section aria-label="Activity" className="max-w-5xl mx-auto space-y-4 animate-fade-in-up" style={{ animationDelay: "0.2s" }}>
           {contributions.length > 0 ? (
-            <div className="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white/50 dark:bg-zinc-900/50 backdrop-blur-sm p-4 sm:p-6 h-[228px] sm:h-[288px] max-w-5xl mx-auto">
+            <div className="activity-card h-[228px] sm:h-[288px]">
               <ContribHeatmap contributions={contributions} />
             </div>
           ) : null}
+          <AgentActivity />
         </section>
 
         {/* Technical Skills Section */}
