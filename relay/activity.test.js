@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
-import { Activity, direct } from './activity.js'
+import { Activity, changes, direct } from './activity.js'
 
 function database(t) {
   const db = new DatabaseSync(':memory:')
@@ -24,6 +24,16 @@ function database(t) {
 const event = id => ({
   id, agent: 'private-session', at: Date.now(), kind: 'said', tool: 'claude',
   tokens: [10, 20, 30, 40, 500_000],
+})
+
+test('backup sockets send only changed dates and reset on deletion', () => {
+  const start = { days: { a: { claude: 12 }, b: { codex: 20 } }, cost: { a: {}, b: { codex: 1 } } }
+  assert.equal(changes(null, start), start)
+  const next = { ...start, days: { ...start.days, b: { codex: 25 } } }
+  assert.deepEqual(changes(start, next), { part: true, days: { b: { codex: 25 } }, cost: { b: { codex: 1 } } })
+  assert.deepEqual(changes(next, { ...next, cost: { a: {}, b: {} } }).cost, { b: {} })
+  const cleared = { days: {}, cost: {} }
+  assert.equal(changes(next, cleared), cleared)
 })
 
 test('simultaneous fallback uploads survive contention and retries', async t => {

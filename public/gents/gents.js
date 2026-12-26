@@ -149,7 +149,7 @@ class Gents extends HTMLElement {
         clearTimeout(timeout)
         if (request === controller && !stopped) {
           request = null
-          poll = setTimeout(refresh, this.#state ? 60_000 : 10_000)
+          poll = setTimeout(refresh, 10_000)
         }
       }
     }
@@ -193,7 +193,8 @@ class Gents extends HTMLElement {
 
   /** Takes a whole state, or a later one holding only the days that changed. */
   update(state, offline = false) {
-    if (this.#offline || offline) this.#to = null
+    // Let the first live report animate from the actual cached total.
+    if (offline) this.#to = null
     this.#offline = offline
     this.#skew = state.now - Date.now()
     const old = state.part ? this.#state : null
@@ -289,7 +290,7 @@ class Gents extends HTMLElement {
   }
 
   #count() {
-    const k = matchMedia('(prefers-reduced-motion:reduce)').matches ? 1 : Math.min(1, (performance.now() - this.#began) / 45_000)
+    const k = matchMedia('(prefers-reduced-motion:reduce)').matches ? 1 : Math.min(1, (performance.now() - this.#began) / 1000)
     if (!this.#map) return
     const was = this.#all()
     this.#shown = Object.fromEntries(Object.entries(this.#to).map(([tool, n]) => [tool, k === 1 ? n : this.#from[tool] + (n - this.#from[tool]) * k]))

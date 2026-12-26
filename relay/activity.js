@@ -3,24 +3,42 @@ import { follow, pace } from './events.js'
 
 const MOST = 21 // past 20 the page says "20+", so that's all it's told
 
+// Reuse the widget's partial update format. A deletion needs a full snapshot
+// because the widget merges partial reports by date.
+export function changes(previous, state) {
+  if (!previous || Object.keys(previous.days).some(day => !(day in state.days))) return state
+  const days = {}, cost = {}
+  for (const day in state.days) {
+    if (JSON.stringify(state.days[day]) === JSON.stringify(previous.days[day]) &&
+        JSON.stringify(state.cost[day]) === JSON.stringify(previous.cost[day])) continue
+    days[day] = state.days[day]
+    cost[day] = state.cost[day] ?? {}
+  }
+  return { ...state, part: true, days, cost }
+}
+
 // Without the single writer, compare-and-swap the checkpoint to prevent
 // concurrent uploads from overwriting one another.
 export async function direct(env, method, args) {
   if (method === 'fetch') {
     const [client, server] = Object.values(new WebSocketPair())
     server.accept()
-    const send = async () => server.send(JSON.stringify(await direct(env, 'state', [])))
+    let previous, timer
+    const send = async () => {
+      const state = await direct(env, 'state', [])
+      if (server.readyState !== WebSocket.OPEN) return
+      server.send(JSON.stringify(changes(previous, state)))
+      previous = state
+      // Schedule after each read so a slow query can't reorder updates.
+      timer = setTimeout(() => send().catch(() => server.close(1011, 'Reconnect')), 2000)
+    }
+    server.addEventListener('close', () => clearTimeout(timer))
     await send()
-    const interval = setInterval(() => send().catch(() => {
-      clearInterval(interval)
-      server.close(1011, 'Reconnect')
-    }), 15_000)
-    server.addEventListener('close', () => clearInterval(interval))
     return new Response(null, { status: 101, webSocket: client })
   }
   for (let attempt = 0; attempt < 5; attempt++) {
     const site = new Activity(env)
-    await site.load()
+    await site.load(method === 'state')
     const result = await site[method](...args)
     if (method === 'state' || method === 'sources') return result
     const update = await env.DB.prepare('UPDATE checkpoint SET data = ? WHERE id = 1 AND data = ?')
@@ -36,8 +54,12 @@ export class Activity {
     this.ctx = ctx
   }
 
-  async load() {
-    const row = await this.env.DB.prepare('SELECT data FROM checkpoint WHERE id = 1').first()
+  async load(readOnly = false) {
+    // The retry window is the largest part of the checkpoint. Only writers need it.
+    const sql = readOnly
+      ? "SELECT json_remove(data, '$.seen', '$.prices') AS data FROM checkpoint WHERE id = 1"
+      : 'SELECT data FROM checkpoint WHERE id = 1'
+    const row = await this.env.DB.prepare(sql).first()
     this.previous = row.data
     this.data = JSON.parse(row.data)
     this.agents = new Map(this.data.agents)
