@@ -41,12 +41,6 @@ const css = `
 .map .l2 { background:var(--level-2,color-mix(in oklab,var(--accent) 50%,var(--empty))); }
 .map .l3 { background:var(--level-3,color-mix(in oklab,var(--accent) 75%,var(--empty))); }
 .map .l4 { background:var(--level-4,var(--accent)); }
-.map .simulated, .history::before {
-  background-image:repeating-linear-gradient(135deg, transparent 0 3px, var(--empty) 3px 5px);
-  opacity:.78;
-}
-.history { font-size:.8em; margin-top:.6em; }
-.history::before { content:''; display:inline-block; width:1em; height:1em; border-radius:var(--radius); margin-right:.5em; vertical-align:-.1em; background-color:color-mix(in oklab,var(--accent) 60%,transparent); }
 .map .on { outline:2px solid currentColor; outline-offset:1px; }
 .months { position:relative; height:1.2em; margin-top:.35em; line-height:1.2; }
 .months span { position:absolute; }
@@ -75,7 +69,6 @@ const html = `<style>${css}</style>
   <div class="chart">
     <div class="map" part="map" tabindex="0" role="img"></div>
     <div class="months soft" part="months" aria-hidden="true"></div>
-    <p class="history soft" hidden></p>
   </div>
   <div class="tools" part="tools" role="group" aria-label="Show one tool"></div>
   <span class="off" id="say" aria-live="polite"></span>
@@ -224,7 +217,7 @@ class Gents extends HTMLElement {
     const caption = this.$('#caption')
     if (c?.simulated) {
       this.total.textContent = date(c.day, { month: 'short', day: 'numeric', year: 'numeric' })
-      caption.textContent = 'Simulated · ' + ['No', 'Low', 'Moderate', 'High', 'Very high'][c.level] + ' activity'
+      caption.textContent = 'Before tracking began'
       caption.title = ''
       return
     }
@@ -307,10 +300,7 @@ class Gents extends HTMLElement {
         return span
       }))
     }
-    map.cells.forEach((c, i) => { box.children[i].className = `l${c.level}${c.simulated ? ' simulated' : ''}${i === this.#picked ? ' on' : ''}` })
-    const history = this.$('.history')
-    history.hidden = !map.cells[0].simulated
-    if (!history.hidden) history.textContent = `Simulated before ${date(this.#used.since, { month: 'short', day: 'numeric' })}`
+    map.cells.forEach((c, i) => { box.children[i].className = `l${c.level}${i === this.#picked ? ' on' : ''}` })
     const best = map.cells.reduce((a, b) => (b.n > a.n ? b : a))
     box.setAttribute('aria-label', `${this.#shows.dollars ? 'Cost' : 'Tokens'} per day. ${plural(map.cells.filter(c => c.n).length, 'active day')}, the biggest ${date(best.day, { month: 'long', day: 'numeric' })} with ${this.#say(best.n)}. Use the arrow keys to read each day.`)
   }
