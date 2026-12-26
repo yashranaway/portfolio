@@ -140,3 +140,7 @@ dist
 .yarn/install-state.gz
 .pnp.*
 .vercel
+
+# Local Cloudflare Worker state
+.wrangler/
+.dev.vars

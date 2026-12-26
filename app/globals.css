@@ -93,18 +93,36 @@
   @apply rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white/50 dark:bg-zinc-900/50 backdrop-blur-sm p-4 sm:p-6;
 }
 
-/* Gents fills its heading after the first report. Hide an unavailable feed. */
-.activity-card:has(a-gents):not(:has(a-gents h2:not(:empty))) {
-  display: none;
-}
-
 a-gents {
+  display: block;
   --accent: #4f46e5;
+  --empty: color-mix(in oklab, currentColor 12%, transparent);
+  --level-1: color-mix(in oklab, var(--accent) 26%, var(--empty));
+  --level-2: color-mix(in oklab, var(--accent) 50%, var(--empty));
+  --level-3: color-mix(in oklab, var(--accent) 75%, var(--empty));
   --radius: 2px;
   --gap: 3px;
   /* Fit 53 weeks, then let the widget show the most recent weeks on phones. */
   --cell: clamp(10px, calc((100cqw - 157px) / 53), 16px);
 }
+
+/* Keep the most recent weeks visible before the interactive chart starts. */
+.agent-grid {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(7, var(--cell));
+  grid-auto-columns: var(--cell);
+  justify-content: end;
+  gap: var(--gap);
+  overflow: hidden;
+  margin-top: 1em;
+}
+
+.agent-grid i { border-radius: var(--radius); background: var(--empty); }
+.agent-grid .level-1 { background: var(--level-1); }
+.agent-grid .level-2 { background: var(--level-2); }
+.agent-grid .level-3 { background: var(--level-3); }
+.agent-grid .level-4 { background: var(--accent); }
 
 .dark a-gents {
   --accent: #a5b4fc;

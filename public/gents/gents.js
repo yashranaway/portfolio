@@ -76,7 +76,7 @@ const html = `<style>${css}</style>
 </section>`
 
 class Gents extends HTMLElement {
-  #state; #shows; #skew = 0; #sums; #used; #worth; #map; #tool; #picked = null; #weeks; #fitted; #lost = 0
+  #state; #shows; #skew = 0; #sums; #used; #worth; #map; #tool; #picked = null; #weeks; #fitted; #offline = false
   #shown = {}; #from = {}; #to = null; #began = 0; #stops = []
 
   static observedAttributes = ['weeks', 'week-start', 'show', 'cost', 'cents']
@@ -112,6 +112,14 @@ class Gents extends HTMLElement {
     const clock = setInterval(() => this.#state && this.#now(), 15_000)
     const count = setInterval(() => this.#count(), 50)
     this.#stops = [() => resized.disconnect(), () => clearInterval(clock), () => clearInterval(count)]
+    if (!this.#state && this.dataset.snapshot) {
+      const snapshot = JSON.parse(this.dataset.snapshot)
+      this.update({ ...snapshot, agents: [], now: Date.now() }, true)
+    } else if (this.#state) {
+      this.#render()
+    } else {
+      this.$('#agents').textContent = 'Loading agent activity…'
+    }
     if (this.getAttribute('src') !== 'none') this.#connect()
   }
 
@@ -119,52 +127,83 @@ class Gents extends HTMLElement {
 
   #connect() {
     const base = new URL(this.getAttribute('src') || HERE, location.href) // src, when the script is hosted elsewhere
-    let ws, timer, tries = 0, over = false
-    const start = () => {
-      const url = new URL('/live', base)
-      url.protocol = url.protocol.replace('http', 'ws')
-      ws = new WebSocket(url)
-      ws.onmessage = e => { tries = 0; this.#lost = 0; this.update(JSON.parse(e.data)) }
-      ws.onclose = () => {
-        if (over) return
-        this.#lost ||= Date.now()
-        // Some networks block WebSockets. Show a snapshot while reconnecting.
-        if (!this.#state && !tries) {
-          fetch(new URL('/state', base))
-            .then(r => r.ok ? r.json() : null)
-            .then(s => { if (s && !over && !this.#state) this.update(s) })
-            .catch(() => {}) // Keep retrying the live connection.
+    const url = new URL('/live', base)
+    url.protocol = url.protocol.replace('http', 'ws')
+    let ws, retry, deadline, poll, request, tries = 0, stopped = false
+
+    // A proxy may leave the handshake pending forever. Refresh independently
+    // until the first live frame, then let the socket take over.
+    const refresh = async () => {
+      const controller = request = new AbortController()
+      const timeout = setTimeout(() => controller.abort(), 5000)
+      try {
+        const response = await fetch(new URL('/state', base), { signal: controller.signal })
+        if (!response.ok) throw new Error('Relay unavailable')
+        const state = await response.json()
+        if (request === controller && !stopped && state.at >= (this.#state?.at ?? 0)) {
+          this.update(state, true)
         }
-        timer = setTimeout(start, Math.min(60_000, 1000 * 2 ** tries++) * (.7 + Math.random() * .6))
+      } catch {
+        if (!stopped && !this.#state) this.$('#agents').textContent = 'Agent activity unavailable · retrying'
+      } finally {
+        clearTimeout(timeout)
+        if (request === controller && !stopped) {
+          request = null
+          poll = setTimeout(refresh, this.#state ? 60_000 : 10_000)
+        }
       }
     }
+
+    const reconnect = () => {
+      if (stopped) return
+      clearTimeout(deadline)
+      if (!this.#offline && this.#state) {
+        this.#offline = true
+        this.#now()
+      }
+      if (!request && !poll) poll = setTimeout(refresh, 1000)
+      retry = setTimeout(start, Math.min(60_000, 1000 * 2 ** tries++) * (.7 + Math.random() * .6))
+    }
+    const start = () => {
+      try { ws = new WebSocket(url) } catch { reconnect(); return }
+      deadline = setTimeout(() => ws.close(), 8000)
+      ws.onmessage = e => {
+        if (stopped) return
+        clearTimeout(deadline)
+        clearTimeout(poll)
+        poll = null
+        request?.abort()
+        request = null
+        tries = 0
+        this.update(JSON.parse(e.data))
+      }
+      ws.onclose = reconnect
+    }
+    poll = setTimeout(refresh, this.#state ? 1500 : 0)
     start()
-    this.#stops.push(() => { over = true; clearTimeout(timer); ws.close() })
+    this.#stops.push(() => {
+      stopped = true
+      clearTimeout(retry)
+      clearTimeout(deadline)
+      clearTimeout(poll)
+      request?.abort()
+      ws?.close()
+    })
   }
 
   /** Takes a whole state, or a later one holding only the days that changed. */
-  update(state) {
+  update(state, offline = false) {
+    if (this.#offline || offline) this.#to = null
+    this.#offline = offline
     this.#skew = state.now - Date.now()
     const old = state.part ? this.#state : null
     this.#state = { ...state, days: { ...old?.days, ...state.days }, cost: { ...old?.cost, ...state.cost } }
     this.#render()
   }
 
-  // About where each tool stood 45 seconds ago, going by its agents' pace and what its tokens cost today.
-  #earlier() {
-    const { agents, today, days } = this.#state, out = { ...this.#sums.tools }
-    if (this.#live()) for (const tool in days[today]) {
-      const used = agents.reduce((a, b) => a + (b.tool === tool ? b.pace : 0), 0) * .75
-      if (days[today][tool]) out[tool] -= Math.min(1, used / days[today][tool]) * (this.#shows.days[today]?.[tool] ?? 0)
-    }
-    return out
-  }
-
-  // What the relay last said, without any dollars if the page wants none.
   get #seen() { return this.getAttribute('cost') === 'off' ? { ...this.#state, cost: {} } : this.#state }
 
-  // Without a connection we can't say what's working now, only what was.
-  #live() { return !this.#state.delay && (!this.#lost || Date.now() - this.#lost < 60_000) }
+  #live() { return !this.#state.delay && !this.#offline }
 
   #render() {
     this.#shows = measure(this.#seen, this.getAttribute('show'))
@@ -172,11 +211,10 @@ class Gents extends HTMLElement {
     this.#worth = totals({ days: this.#seen.cost ?? {} })
     this.#sums = totals(this.#shows)
     // The count climbs between two numbers that were both really reported, never past the last one.
-    // When the page opens, that's from about where it stood 45 seconds ago.
     // Each tool climbs by itself, and the big number is their sum, so they always add up.
     const to = this.#sums.tools
     if (JSON.stringify(to) !== JSON.stringify(this.#to)) {
-      const start = this.#to && this.#live() ? this.#shown : this.#earlier()
+      const start = this.#to && this.#live() ? this.#shown : to
       this.#from = Object.fromEntries(Object.entries(to).map(([tool, n]) => [tool, start[tool] ?? n]))
       this.#to = to
       this.#shown = this.#from
@@ -206,7 +244,8 @@ class Gents extends HTMLElement {
       const t = `${(3.6 - 2.4 * Math.min(1, Math.max(0, (Math.log10(a.pace + 1) - 3.5) / 3))).toFixed(1)}s`
       if (dots.children[i].style.getPropertyValue('--t') !== t) dots.children[i].style.setProperty('--t', t)
     })
-    this.$('#agents').textContent = agents.length ? `${crowd(agents.length, s.most)} working now`
+    this.$('#agents').textContent = this.#offline ? `Updated ${ago(Date.now() - s.at)}`
+      : agents.length ? `${crowd(agents.length, s.most)} working now`
       : last ? `${crowd(last.n)}, ${ago(Date.now() + this.#skew - last.at)}` : 'No agents working now'
   }
 

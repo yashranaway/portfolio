@@ -19,6 +19,7 @@ import { HoverHighlightCard } from "@/components/ui/card-hover-effect"
 import { projects as projectsData } from "@/lib/projects"
 import { mergedCount, openSourceData, openSourceTotals, type OpenSourceRepo } from "@/lib/open-source"
 import type { Contribution } from "@/lib/github"
+import type { AgentSnapshot } from "@/lib/agent-usage"
 import { formatDate } from "@/lib/format"
 import type { PostMeta } from "@/lib/posts"
 import { getCalApi } from "@calcom/embed-react"
@@ -161,11 +162,12 @@ function RepoPrList({ repo, nested = false }: { repo: OpenSourceRepo; nested?: b
 
 interface PortfolioProps {
   contributions: Contribution[]
+  agentSnapshot: AgentSnapshot | null
   /** Newest few posts, read server-side in app/page.tsx. */
   posts: PostMeta[]
 }
 
-export function Portfolio({ contributions, posts }: PortfolioProps) {
+export function Portfolio({ contributions, agentSnapshot, posts }: PortfolioProps) {
   const { theme } = useTheme()
   const [scrollProgress, setScrollProgress] = useState<number>(0)
   const [showResume, setShowResume] = useState<boolean>(false)
@@ -590,7 +592,7 @@ export function Portfolio({ contributions, posts }: PortfolioProps) {
               <ContribHeatmap contributions={contributions} />
             </div>
           ) : null}
-          <AgentActivity />
+          <AgentActivity snapshot={agentSnapshot} />
         </section>
 
         {/* Technical Skills Section */}

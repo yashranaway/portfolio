@@ -1,0 +1,10 @@
+{
+  "name": "gents",
+  "main": "index.js",
+  "compatibility_date": "2026-09-03",
+  "assets": { "directory": "../public/gents" },
+  "ratelimits": [{ "name": "READS", "namespace_id": "7201", "simple": { "limit": 60, "period": 60 } }],
+  "d1_databases": [{ "binding": "DB", "database_name": "gents-activity", "database_id": "401f7bb1-8df1-44ea-9bf6-13c09c254929" }],
+  "durable_objects": { "bindings": [{ "name": "SITE", "class_name": "Site" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Site"] }]
+}

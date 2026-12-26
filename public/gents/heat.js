@@ -50,7 +50,7 @@ export function heat({ days, today }, { tool, weeks: want, sunday } = {}) {
   const weeks = want ?? Math.min(53, Math.max(26, span))
   const start = weekOf(end) - (weeks - 1) * 7 * DAY
   const cells = []
-  for (let t = start; t <= end; t += DAY) cells.push({ day: iso(t), n: count(iso(t)), week: Math.floor((t - start) / (7 * DAY)), row: ((t - start) / DAY) % 7 })
+  for (let t = start; t <= end; t += DAY) cells.push({ day: iso(t), n: count(iso(t)), level: 0, week: Math.floor((t - start) / (7 * DAY)), row: ((t - start) / DAY) % 7 })
   const active = cells.map(c => c.n).filter(Boolean).sort((a, b) => a - b)
   const top = active[Math.floor(.98 * (active.length - 1))] // one freak day shouldn't dim the rest
   for (const c of cells) c.level = c.n ? 1 + [.14, .36, .68].filter(x => Math.sqrt(c.n / top) >= x).length : 0
