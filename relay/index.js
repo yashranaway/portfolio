@@ -18,7 +18,7 @@ async function picture(call) {
 }
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const { pathname, searchParams } = new URL(req.url)
     const call = async (method, ...args) => {
       try {
@@ -27,7 +27,7 @@ export default {
         // Cloudflare can refuse even a storage-free object invocation for the
         // rest of the quota window. Keep both ingestion and reads available.
         if (!String(error).includes('Exceeded allowed rows')) throw error
-        return direct(env, method, args)
+        return direct(env, method, args, ctx)
       }
     }
 

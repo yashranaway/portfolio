@@ -77,10 +77,10 @@ const html = `<style>${css}</style>
 
 class Gents extends HTMLElement {
   #state; #shows; #skew = 0; #sums; #used; #worth; #map; #tool; #picked = null; #weeks; #fitted; #offline = false
-  #shown = {}; #from = {}; #to = null; #began = 0; #stops = []
+  #stops = []
 
   static observedAttributes = ['weeks', 'week-start', 'show', 'cost', 'cents']
-  attributeChangedCallback() { this.#to = null; if (this.#state) this.#render() }
+  attributeChangedCallback() { if (this.#state) this.#render() }
 
   connectedCallback() {
     const root = this.shadowRoot ?? this.attachShadow({ mode: 'open' })
@@ -110,8 +110,7 @@ class Gents extends HTMLElement {
     document.fonts?.ready.then(() => { this.#fitted = null; if (this.#state) this.#render() })
     resized.observe(this)
     const clock = setInterval(() => this.#state && this.#now(), 15_000)
-    const count = setInterval(() => this.#count(), 50)
-    this.#stops = [() => resized.disconnect(), () => clearInterval(clock), () => clearInterval(count)]
+    this.#stops = [() => resized.disconnect(), () => clearInterval(clock)]
     if (!this.#state && this.dataset.snapshot) {
       const snapshot = JSON.parse(this.dataset.snapshot)
       this.update({ ...snapshot, agents: [], now: Date.now() }, true)
@@ -193,8 +192,6 @@ class Gents extends HTMLElement {
 
   /** Takes a whole state, or a later one holding only the days that changed. */
   update(state, offline = false) {
-    // Let the first live report animate from the actual cached total.
-    if (offline) this.#to = null
     this.#offline = offline
     this.#skew = state.now - Date.now()
     const old = state.part ? this.#state : null
@@ -211,16 +208,6 @@ class Gents extends HTMLElement {
     this.#used = totals(this.#state)
     this.#worth = totals({ days: this.#seen.cost ?? {} })
     this.#sums = totals(this.#shows)
-    // The count climbs between two numbers that were both really reported, never past the last one.
-    // Each tool climbs by itself, and the big number is their sum, so they always add up.
-    const to = this.#sums.tools
-    if (JSON.stringify(to) !== JSON.stringify(this.#to)) {
-      const start = this.#to && this.#live() ? this.#shown : to
-      this.#from = Object.fromEntries(Object.entries(to).map(([tool, n]) => [tool, start[tool] ?? n]))
-      this.#to = to
-      this.#shown = this.#from
-      this.#began = performance.now()
-    }
     // The name sits in the corner, or at the very end when everything is centred.
     const top = this.$('.top'), corner = /^(|start|left)$/.test(getComputedStyle(this).getPropertyValue('--align').trim())
     top.classList.toggle('wide', !corner)
@@ -262,7 +249,7 @@ class Gents extends HTMLElement {
       caption.title = ''
       return
     }
-    this.total.textContent = big(c ? c.n : tool ? this.#shown[tool] : this.#all(), { dollars: this.#shows.dollars, cents: this.getAttribute('cents') === 'on' })
+    this.total.textContent = big(c ? c.n : tool ? this.#sums.tools[tool] : this.#sums.all, { dollars: this.#shows.dollars, cents: this.getAttribute('cents') === 'on' })
     if (!c && !tool) this.#fit()
     const one = by => Object.entries(by?.[c.day] ?? {}).reduce((a, [t, x]) => a + (!tool || t === tool ? x : 0), 0)
     const pick = (by, sums) => (c ? one(by) : tool ? sums.tools[tool] : sums.all) ?? 0
@@ -283,22 +270,6 @@ class Gents extends HTMLElement {
     if (h.scrollWidth > h.clientWidth) h.style.fontSize = `${Math.floor(parseFloat(getComputedStyle(h).fontSize) * h.clientWidth / h.scrollWidth)}px`
   }
 
-  #all() { return Object.values(this.#shown).reduce((a, b) => a + b, 0) }
-
-  #amounts() {
-    for (const b of this.$('.tools').children) b.lastChild.textContent = this.#say(this.#shown[b.dataset.tool])
-  }
-
-  #count() {
-    const k = matchMedia('(prefers-reduced-motion:reduce)').matches ? 1 : Math.min(1, (performance.now() - this.#began) / 1000)
-    if (!this.#map) return
-    const was = this.#all()
-    this.#shown = Object.fromEntries(Object.entries(this.#to).map(([tool, n]) => [tool, k === 1 ? n : this.#from[tool] + (n - this.#from[tool]) * k]))
-    if (this.#all() === was) return
-    if (this.#picked == null) this.#headline()
-    this.#amounts()
-  }
-
   #tools() {
     const tools = Object.entries(this.#sums.tools).sort((a, b) => b[1] - a[1])
     const row = this.$('.tools')
@@ -316,8 +287,8 @@ class Gents extends HTMLElement {
       b.dataset.tool = tool
       b.setAttribute('aria-pressed', String(tool === this.#tool))
       b.firstChild.textContent = nameOf(tool)
+      b.lastChild.textContent = this.#say(this.#sums.tools[tool])
     })
-    this.#amounts()
     row.classList.toggle('picked', !!this.#tool)
   }
 

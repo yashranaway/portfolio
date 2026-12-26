@@ -47,6 +47,23 @@ test('simultaneous fallback uploads survive contention and retries', async t => 
   assert(!JSON.stringify(state).includes('private-session'))
 })
 
+test('a backup write signals the committed total without sending any usage to the notifier', async t => {
+  const env = database(t)
+  const background = []
+  const ctx = { waitUntil: task => background.push(task) }
+  env.NOTIFY = {
+    async fetch(url, options) {
+      assert.equal(url, 'http://gents/updates')
+      assert.deepEqual(options, { method: 'POST' })
+      const state = await direct(env, 'state', [])
+      assert.equal(state.days[state.today].claude, 100)
+    },
+  }
+  await direct(env, 'hear', ['a', [event('1')]], ctx)
+  await Promise.all(background)
+  assert.equal(background.length, 1)
+})
+
 test('pushes immediately but batches writes and recovers after a restart', async t => {
   const env = database(t)
   const frames = []

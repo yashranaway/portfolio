@@ -17,23 +17,57 @@ export function changes(previous, state) {
   return { ...state, part: true, days, cost }
 }
 
+const updates = 'http://gents/updates'
+
+// A notification has no payload. Read committed data even if notifications
+// arrive out of order or the stream combines several writes into one chunk.
+async function subscribe(env, server, send) {
+  const controller = new AbortController()
+  const stop = () => controller.abort()
+  server.addEventListener('close', stop)
+  const date = new Date().getUTCDate()
+  let timeout = setTimeout(stop, 3000)
+  try {
+    const response = await env.NOTIFY.fetch(updates, { signal: controller.signal })
+    if (!response.ok) throw new Error('Notification service unavailable')
+    for await (const chunk of response.body) {
+      clearTimeout(timeout)
+      if (server.readyState !== WebSocket.OPEN) return
+      // Reconnect to the primary push service after the quota resets.
+      if (date !== new Date().getUTCDate()) return server.close(1000, 'Reconnect')
+      timeout = setTimeout(stop, 40_000)
+      if (chunk.length) await send()
+    }
+  } finally {
+    clearTimeout(timeout)
+    server.removeEventListener('close', stop)
+    stop()
+  }
+}
+
 // Without the single writer, compare-and-swap the checkpoint to prevent
 // concurrent uploads from overwriting one another.
-export async function direct(env, method, args) {
+export async function direct(env, method, args, ctx) {
   if (method === 'fetch') {
     const [client, server] = Object.values(new WebSocketPair())
     server.accept()
-    let previous, timer
+    let previous, timer, polls = 0
     const send = async () => {
       const state = await direct(env, 'state', [])
       if (server.readyState !== WebSocket.OPEN) return
       server.send(JSON.stringify(changes(previous, state)))
       previous = state
-      // Schedule after each read so a slow query can't reorder updates.
-      timer = setTimeout(() => send().catch(() => server.close(1011, 'Reconnect')), 2000)
+    }
+    // Retry the stream every ten seconds while falling back to polling.
+    const listen = () => subscribe(env, server, send).then(poll, poll)
+    const poll = async () => {
+      if (server.readyState !== WebSocket.OPEN) return
+      try { await send() } catch { return server.close(1011, 'Reconnect') }
+      timer = setTimeout(++polls % 5 === 0 ? listen : poll, 2000)
     }
     server.addEventListener('close', () => clearTimeout(timer))
     await send()
+    listen()
     return new Response(null, { status: 101, webSocket: client })
   }
   for (let attempt = 0; attempt < 5; attempt++) {
@@ -43,7 +77,10 @@ export async function direct(env, method, args) {
     if (method === 'state' || method === 'sources') return result
     const update = await env.DB.prepare('UPDATE checkpoint SET data = ? WHERE id = 1 AND data = ?')
       .bind(site.serialize(), site.previous).run()
-    if (update.meta.changes) return result
+    if (update.meta.changes) {
+      if (env.NOTIFY) ctx.waitUntil(env.NOTIFY.fetch(updates, { method: 'POST' }))
+      return result
+    }
   }
   throw new Error('Concurrent updates to usage checkpoint')
 }
