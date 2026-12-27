@@ -3,6 +3,7 @@
 import { beneath, big, brand, crowd, heat, measure, money, nameOf, short, totals } from './heat.js'
 
 const HERE = new URL('.', import.meta.url).origin
+const ROLL_MS = 45_000
 const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`
 const date = (day, options) => new Date(day).toLocaleDateString('en', { timeZone: 'UTC', ...options })
 const period = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' })
@@ -77,7 +78,7 @@ const html = `<style>${css}</style>
 
 class Gents extends HTMLElement {
   #state; #shows; #skew = 0; #sums; #used; #worth; #map; #tool; #picked = null; #weeks; #fitted; #offline = false
-  #stops = []
+  #stops = []; #rolls = new Map(); #tick
 
   static observedAttributes = ['weeks', 'week-start', 'show', 'cost', 'cents']
   attributeChangedCallback() { if (this.#state) this.#render() }
@@ -110,7 +111,11 @@ class Gents extends HTMLElement {
     document.fonts?.ready.then(() => { this.#fitted = null; if (this.#state) this.#render() })
     resized.observe(this)
     const clock = setInterval(() => this.#state && this.#now(), 15_000)
-    this.#stops = [() => resized.disconnect(), () => clearInterval(clock)]
+    this.#stops = [
+      () => resized.disconnect(),
+      () => clearInterval(clock),
+      () => { clearTimeout(this.#tick); this.#tick = null },
+    ]
     if (!this.#state && this.dataset.snapshot) {
       const snapshot = JSON.parse(this.dataset.snapshot)
       this.update({ ...snapshot, agents: [], now: Date.now() }, true)
@@ -192,22 +197,27 @@ class Gents extends HTMLElement {
 
   /** Takes a whole state, or a later one holding only the days that changed. */
   update(state, offline = false) {
+    const firstLive = !this.#state || this.#offline
     this.#offline = offline
     this.#skew = state.now - Date.now()
     const old = state.part ? this.#state : null
     this.#state = { ...state, days: { ...old?.days, ...state.days }, cost: { ...old?.cost, ...state.cost } }
-    this.#render()
+    this.#render(firstLive)
   }
 
   get #seen() { return this.getAttribute('cost') === 'off' ? { ...this.#state, cost: {} } : this.#state }
 
   #live() { return !this.#state.delay && !this.#offline }
 
-  #render() {
+  #render(firstLive = false) {
+    const dollars = this.#shows?.dollars
     this.#shows = measure(this.#seen, this.getAttribute('show'))
+    const previous = dollars === this.#shows.dollars ? this.#sums?.tools : undefined
+    if (!previous) this.#rolls.clear()
     this.#used = totals(this.#state)
     this.#worth = totals({ days: this.#seen.cost ?? {} })
     this.#sums = totals(this.#shows)
+    this.#roll(previous, firstLive)
     // The name sits in the corner, or at the very end when everything is centred.
     const top = this.$('.top'), corner = /^(|start|left)$/.test(getComputedStyle(this).getPropertyValue('--align').trim())
     top.classList.toggle('wide', !corner)
@@ -239,6 +249,58 @@ class Gents extends HTMLElement {
 
   #say(n) { return this.#shows.dollars ? money(n) : short(Math.round(n)) }
 
+  // Roll each tool independently. A report from one agent shouldn't restart
+  // another tool's animation, and the total must never pass the latest report.
+  #roll(previous, firstLive) {
+    const { agents, today, days } = this.#state
+    const now = performance.now()
+    const rolls = new Map()
+    if (this.#live() && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      for (const [tool, to] of Object.entries(this.#sums.tools)) {
+        const running = this.#rolls.get(tool)
+        if (running?.to === to) {
+          rolls.set(tool, running)
+          continue
+        }
+        let from = running?.value ?? previous?.[tool] ?? to
+        if (firstLive && days[today]?.[tool]) {
+          // Skip stale history on startup. Only animate the last 45 seconds
+          // of activity, estimated from the current tokens per minute.
+          const pace = agents.reduce((n, a) => n + (a.tool === tool ? a.pace : 0), 0)
+          const fraction = Math.min(1, pace * ROLL_MS / 60_000 / days[today][tool])
+          from = Math.max(previous?.[tool] ?? 0, to - fraction * (this.#shows.days[today]?.[tool] ?? 0))
+        }
+        if (from < to) rolls.set(tool, { from, to, value: from, start: now })
+      }
+    }
+    this.#rolls = rolls
+    if (rolls.size && this.isConnected) this.#tick ??= setTimeout(() => this.#count(), 50)
+  }
+
+  #count() {
+    const now = performance.now()
+    for (const [tool, roll] of this.#rolls) {
+      const k = (now - roll.start) / ROLL_MS
+      if (k >= 1) this.#rolls.delete(tool)
+      else roll.value = roll.from + (roll.to - roll.from) * k
+    }
+    if (this.#picked == null) this.#number()
+    for (const b of this.$('.tools').children) {
+      const label = this.#say(this.#amount(b.dataset.tool))
+      if (b.lastChild.textContent !== label) b.lastChild.textContent = label
+    }
+    this.#tick = this.#rolls.size ? setTimeout(() => this.#count(), 50) : null
+  }
+
+  #amount(tool) { return this.#rolls.get(tool)?.value ?? this.#sums.tools[tool] }
+
+  #number(cell) {
+    const value = cell ? cell.n : this.#tool ? this.#amount(this.#tool)
+      : Object.keys(this.#sums.tools).reduce((sum, tool) => sum + this.#amount(tool), 0)
+    this.total.textContent = big(value, { dollars: this.#shows.dollars, cents: this.getAttribute('cents') === 'on' })
+    if (!cell && !this.#tool) this.#fit()
+  }
+
   // One headline for whatever you're looking at: everything, one tool, or one day.
   #headline() {
     const c = this.#map.cells[this.#picked], tool = this.#tool, state = this.#seen
@@ -249,8 +311,7 @@ class Gents extends HTMLElement {
       caption.title = ''
       return
     }
-    this.total.textContent = big(c ? c.n : tool ? this.#sums.tools[tool] : this.#sums.all, { dollars: this.#shows.dollars, cents: this.getAttribute('cents') === 'on' })
-    if (!c && !tool) this.#fit()
+    this.#number(c)
     const one = by => Object.entries(by?.[c.day] ?? {}).reduce((a, [t, x]) => a + (!tool || t === tool ? x : 0), 0)
     const pick = (by, sums) => (c ? one(by) : tool ? sums.tools[tool] : sums.all) ?? 0
     const start = tool ? this.#used.first[tool] : this.#used.since
@@ -287,7 +348,7 @@ class Gents extends HTMLElement {
       b.dataset.tool = tool
       b.setAttribute('aria-pressed', String(tool === this.#tool))
       b.firstChild.textContent = nameOf(tool)
-      b.lastChild.textContent = this.#say(this.#sums.tools[tool])
+      b.lastChild.textContent = this.#say(this.#amount(tool))
     })
     row.classList.toggle('picked', !!this.#tool)
   }
